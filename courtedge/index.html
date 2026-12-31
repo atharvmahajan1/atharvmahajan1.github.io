@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CourtEdge tennis model</title>
+<meta name="claude:search" content="AI tennis scouting dashboard. Pick a player to see a game plan for beating them and whether opponents who followed it did better in later matches. Pick two players, a surface and a format to get a win probability, build a rally to see where a PyTorch model expects the next shot, compare player ratings and shot habits, and check every held-out test prediction. Court-blue sports analytics page with a drawn tennis court.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1a2c);--panel:light-dark(#eef3fb,#12233a);--ink:light-dark(#0f1f36,#eef3fb);--soft:light-dark(#4a5a72,#a9b8ce);--line:light-dark(#cfd9e8,#2a3e5a);--a:light-dark(#1f6fd6,#4f94ec);--b:light-dark(#d9541e,#e0662f);--court:#2560b4;--deep:#173f7c;--ball:#dcf03c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,52px) max(4vw,16px)}.in{max-width:1180px;margin:auto}
+h1,h2,h3,.big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:44px}h2{font-size:36px}h3{font-size:22px}p{max-width:68ch;margin:8px 0 0}.soft{color:var(--soft)}
+label{display:grid;gap:4px;font-size:14px;font-weight:600}
+select,input,button{font:500 16px Barlow,system-ui,sans-serif;min-height:44px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;width:100%}
+button{width:auto;cursor:pointer}button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid var(--b);outline-offset:2px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,4vw,48px)}@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.bar{height:12px;border-radius:0 4px 4px 0;background:var(--a)}.bar.o{background:var(--b)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{border:0!important;padding:2px 0!important}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.top{background:var(--deep);color:#fff}.top nav{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:10px}.top nav a{color:#fff;padding:10px 0;text-underline-offset:4px}
+.pred{background:var(--court);color:#fff}.pick{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.pick label:nth-child(2),.pick label:nth-child(3){grid-column:span 1}
+@media(max-width:860px){.pick{grid-template-columns:repeat(2,minmax(0,1fr))}.pick label:first-child{grid-column:1/-1}}
+.odds{display:flex;justify-content:space-between;gap:16px;margin-top:28px;align-items:end}.odds div:last-child{text-align:right}.odds .big{font-size:clamp(60px,12vw,120px)}.odds b{font-size:20px}
+.split{display:flex;gap:4px;height:20px;margin-top:10px}.split i{background:#fff;border-radius:4px 0 0 4px;transition:width .3s}.split i+i{background:var(--ball);border-radius:0 4px 4px 0;flex:1}
+</style>
+<header class="band top"><div class="in"><h1>CourtEdge</h1><p>What does it take to beat a pro tennis player, and does it work? Game plans from a transformer trained on 1.5 million points, checked on later matches.</p>
+<nav aria-label="Sections"><a href="#scout">Game plan</a><a href="#holds">Does it work?</a><a href="#predict">Match odds</a><a href="#shot">Next shot</a><a href="#players">Players</a><a href="#results">How good is it?</a></nav></div></header>
+<style>
+.sc{background:var(--court);color:#fff}.sc h2{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.sc select{max-width:320px;font-size:20px;font-weight:600}
+.tips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:22px}@media(max-width:900px){.tips{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.tips{grid-template-columns:minmax(0,1fr)}}
+.tips article{background:var(--deep);padding:16px;display:grid;align-content:start;gap:6px}.tips .big{font-size:27px}.tips b{color:var(--ball);font-size:19px}.tips small{font-size:14px}
+</style>
+<section class="band sc" id="scout"><div class="in"><h2><label for="who" style="font:inherit;display:inline">How do you beat</label> <select id="who"></select></h2>
+<div class="tips" id="tips"></div><p id="rec"></p><p style="font-size:15px">Points are per 100, compared with how opponents usually mix it up. Plans use matches before July 2024 and show what goes along with winning, not proof of what causes it.</p></div></section>
+
+<section class="band" id="holds"><div class="in"><h2>Does following the plan work?</h2><p>Tested on matches from July 2025 on, against what the model expected just before each shot.</p>
+<div class="two" style="margin-top:20px"><div><h3>Shot by shot: yes, but not proven personal</h3><div class="chk" id="h1"></div></div><div><h3>Whole matches: not proven</h3><div class="key"><span><i></i>Expected wins</span><span><i class="o"></i>Actual wins</span></div><div class="chk" id="h2x"></div></div></div>
+<p id="h3x"></p></div></section>
+
+<section class="band pred" id="predict"><div class="in">
+<div class="pick"><label>Tour<select id="tour"><option value="M">Men</option><option value="W">Women</option></select></label>
+<label>Player 1<select id="pa"></select></label><label>Player 2<select id="pb"></select></label>
+<label>Surface<select id="surf"><option value="0">Hard</option><option value="1">Clay</option><option value="2">Grass</option></select></label>
+<label>Format<select id="bo"><option value="0">Best of 3</option><option value="1">Best of 5</option></select></label></div>
+<div class="odds" aria-live="polite"><div><b id="na">Loading players</b><div class="big" id="wa"></div></div><div><b id="nb"></b><div class="big" id="wb"></div></div></div>
+<div class="split" aria-hidden="true"><i id="sa" style="width:50%"></i><i></i></div>
+<p id="asof"></p></div></section>
+
+<style>
+.why{display:grid;gap:10px;margin-top:18px}.why div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,190px) minmax(0,1fr);gap:12px;align-items:center;font-size:15px}.why span{text-align:center}.why u{display:flex;text-decoration:none;align-items:center;gap:8px}.why u:first-child{flex-direction:row-reverse}.why u:first-child .bar{border-radius:4px 0 0 4px}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:15px;margin-top:12px}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--a);margin-right:6px}.key i.o{background:var(--b)}
+@media(max-width:600px){.why div{grid-template-columns:minmax(0,1fr) 120px minmax(0,1fr);font-size:14px}}
+</style>
+<section class="band"><div class="in"><h2>What's driving that number</h2><div class="key" id="k1"></div><div class="why" id="why"></div>
+<p class="soft">A longer bar means that factor pushes the prediction further toward that player.</p></div></section>
+
+<style>
+.shot{background:var(--panel)}.ctl{display:grid;align-content:start;gap:12px;margin-top:16px}.ctl .r{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.rally{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0}.rally li{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:14px}
+.acts{display:flex;flex-wrap:wrap;gap:10px}.pri{background:var(--court);color:#fff;border-color:var(--court)}#court{width:100%;max-width:460px;display:block;margin:auto}#court text{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;fill:#fff;text-anchor:middle}
+</style>
+<section class="band shot" id="shot"><div class="in"><h2>Where does the next shot go?</h2><p>Build a rally between the two players above. A PyTorch model running in your browser predicts the next shot.</p>
+<div class="two" style="margin-top:20px"><div class="ctl">
+<div class="r"><label>Who serves<select id="srv"></select></label><label>Serve<select id="sec"><option value="0">First serve</option><option value="1">Second serve</option></select></label></div>
+<ol class="rally" id="rally"></ol>
+<div class="r"><label id="lk">Shot<select id="kind"></select></label><label>Direction<select id="dir"></select></label></div>
+<div class="acts"><button class="pri" id="add">Add shot</button><button id="undo">Undo</button><button id="reset">Start over</button></div>
+<p id="say" aria-live="polite" style="font-size:19px;font-weight:600"></p>
+<p class="soft">It's right about 48% of the time across three directions. Always guessing the most common one gets 36%, and a simple lookup of the last two shots gets 47.5%.</p></div>
+<svg id="court" viewBox="0 0 360 470" role="img" aria-label="Tennis court with the chance of each direction"></svg></div></div></section>
+
+<style>
+.cmp{width:100%;border-collapse:collapse;margin-top:16px}.cmp th,.cmp td{padding:9px 8px;border-top:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}.cmp th:first-child,.cmp td:first-child{text-align:left;font-weight:500}.cmp td b{color:var(--ink);box-shadow:inset 0 -3px var(--ball)}.cmp small{color:var(--soft);display:block;font-size:13px}
+</style>
+<section class="band" id="players"><div class="in"><h2>Side by side</h2><table class="cmp"><thead><tr><th>Measure</th><th id="ca"></th><th id="cb"></th></tr></thead><tbody id="cmp"></tbody></table>
+<p class="soft">The better number is underlined. Shot habits come from each player's charted matches only.</p></div></section>
+
+<style>
+.res{background:var(--panel)}.chk{display:grid;gap:18px;margin-top:16px}.row{display:grid;grid-template-columns:minmax(0,1fr) 58px;gap:4px 10px;align-items:center;font-size:15px;margin-top:4px}.row span{font-variant-numeric:tabular-nums}
+.flt{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;margin:18px 0}@media(max-width:600px){.flt{grid-template-columns:minmax(0,1fr)}}
+#log{width:100%;border-collapse:collapse}#log th{text-align:left;font-size:14px}#log td,#log th{padding:9px 8px;border-top:1px solid var(--line);vertical-align:top}#log small{color:var(--soft);display:block}
+.pg{display:flex;align-items:center;gap:12px;margin-top:14px}
+</style>
+<section class="band res" id="results"><div class="in"><h2>How good is it?</h2><p>Tested on matches from July 2025 on, which the models never saw in training.</p>
+<div class="two" style="margin-top:22px"><div><h3>Picks the winner</h3><div class="key"><span><i></i>Model</span><span><i class="o"></i>Simple rule</span></div><div class="chk" id="acc"></div></div>
+<div><h3>Are its percentages honest?</h3><div class="key"><span><i></i>Model said</span><span><i class="o"></i>Favorite actually won</span></div><div class="chk" id="cal"></div></div></div>
+<h3 style="margin-top:36px">Every test prediction</h3><p id="sum" aria-live="polite"></p>
+<div class="flt"><label>Player or event<input id="q" type="search" placeholder="Search"></label><label>Surface<select id="fs"><option value="">All</option><option>Hard</option><option>Clay</option><option>Grass</option></select></label><label>Result<select id="fr"><option value="">All</option><option value="1">Right</option><option value="0">Wrong</option></select></label></div>
+<table class="stack" id="log"><thead><tr><th>Match</th><th>Model's pick</th><th>Winner</th></tr></thead><tbody></tbody></table>
+<div class="pg"><button id="prev">Previous</button><span id="pn"></span><button id="next">Next</button></div></div></section>
+<footer class="band top"><div class="in"><p>Data: Match Charting Project and tour results by <a style="color:#fff" href="https://github.com/JeffSackmann">Jeff Sackmann / Tennis Abstract</a>, CC BY-NC-SA 4.0. Tour results come from a public mirror. Research project, not betting advice.</p></div></footer>
+
+<script src="model.js"></script>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`),pct=x=>Math.round(x*100)+'%',SF=['Hard','Clay','Grass'];
+const KN={f:'Forehand',b:'Backhand',r:'Forehand slice',s:'Backhand slice',v:'Forehand volley',z:'Backhand volley',o:'Overhead',l:'Forehand lob',m:'Backhand lob',u:'Forehand drop shot',y:'Backhand drop shot'},SD={4:'Wide',5:'Body',6:'Down the T'},RDX=o=>o.left?{1:'To the backhand side',2:'Middle',3:'To the forehand side'}:{1:'To the forehand side',2:'Middle',3:'To the backhand side'};
+let D,net,S={tour:'M',a:0,b:1,surf:0,bo:0,srv:0,sec:0,seq:[['S',6],['b',2]],pg:0};
+const P=i=>D.players[i],opts=(o,v)=>o.map(([k,t])=>`<option value="${k}"${String(k)===String(v)?' selected':''}>${esc(t)}</option>`).join('');
+function match(){
+  const A=P(S.a),B=P(S.b),h=H2H(D,S.a,S.b),r=winProb(D.win,A,B,S.surf,S.bo,h);
+  $('na').textContent=A.name;$('nb').textContent=B.name;const w=Math.round(r.p*100);$('wa').textContent=w+'%';$('wb').textContent=100-w+'%';$('sa').style.width=r.p*100+'%';
+  $('k1').innerHTML=`<span><i></i>Helps ${esc(A.name)}</span><span><i class="o"></i>Helps ${esc(B.name)}</span>`;
+  const c=r.c,G=[['Overall rating',c.t_elo],[SF[S.surf]+' court rating',c.t_selo],['Ranking points',c.t_rank],['Serve and return strength',c.t_sr],['Recent form',c.t_form],[`Head to head (${h[0]}-${h[1]})`,c.t_h2h],['Age',c.t_age],['Matches played',c.t_exp]].sort((x,y)=>Math.abs(y[1])-Math.abs(x[1])),mx=Math.max(...G.map(g=>Math.abs(g[1])),.01);
+  $('why').innerHTML=G.map(([n,v])=>{const l=Math.abs(v)/mx*100;return `<div><u>${v>0?`<i class="bar" style="width:${l}%"></i>`:''}</u><span>${esc(n)}</span><u>${v<0?`<i class="bar o" style="width:${l}%;border-radius:0 4px 4px 0"></i>`:''}</u></div>`}).join('');
+  $('ca').textContent=A.name;$('cb').textContent=B.name;
+  const one=x=>x==null?'No data':(x*100).toFixed(1)+'%',R=[['Overall rating',p=>p.elo,x=>x,1],...SF.map((s,i)=>[s+' rating',p=>p.selo[i],x=>x,1]),['Serve points won',p=>p.sp,one,1,'Past year of tour results'],['Return points won',p=>p.rpw,one,1,'Past year of tour results'],['Points ending in their winner',p=>p.shots[0],one,1],['Points ending in their unforced error',p=>p.shots[1],one,-1],['Long rallies won',p=>p.shots[3],one,1,'Seven shots or more'],['Aces per serve point',p=>p.shots[4],one,1],['Shots hit as forehands',p=>p.shots[2],one,0],['Matches charted',p=>p.charted,x=>x,0]];
+  $('cmp').innerHTML=R.map(([n,f,t,g,note])=>{const x=f(A),y=f(B),bx=g&&x!=null&&y!=null&&(x-y)*g>0,by=g&&x!=null&&y!=null&&(y-x)*g>0,z=(v,o)=>o?`<b>${t(v)}</b>`:t(v);return `<tr><td>${n}${note?`<small>${note}</small>`:''}</td><td>${z(x,bx)}</td><td>${z(y,by)}</td></tr>`}).join('');
+}
+function rally(){
+  const n=S.seq.length,who=i=>P((i%2===0)===(S.srv===0)?S.a:S.b),hit=who(n),full=n>=16,RD=RDX(who(n+1));
+  $('srv').innerHTML=opts([[0,P(S.a).name],[1,P(S.b).name]],S.srv);$('sec').value=S.sec;
+  $('rally').innerHTML=S.seq.map(([k,d],i)=>`<li><b>${esc(who(i).name.split(' ').pop())}</b> ${k==='S'?'serve, '+SD[d].toLowerCase().replace(/ t$/,' T'):KN[k].toLowerCase()+', '+RDX(who(i+1))[d].toLowerCase()}</li>`).join('');
+  $('kind').innerHTML=n?opts(Object.entries(KN),$('kind').value||'f'):'<option value="S">Serve</option>';$('dir').innerHTML=opts(Object.entries(n?RD:SD),$('dir').value||(n?2:6));
+  $('add').disabled=full;$('undo').disabled=!n;
+  let p=null;if(n){const s=P(S.srv?S.b:S.a),r=P(S.srv?S.a:S.b);p=net.predict(S.seq.map(([k,d])=>[D.lstm.kinds.indexOf(k),d,0]),[s.id,r.id,S.surf,+(S.tour==='W'),S.sec])}
+  const L=who(n+1).left?[['Backhand','side'],['Middle',''],['Forehand','side']]:[['Forehand','side'],['Middle',''],['Backhand','side']],mx=p?p.indexOf(Math.max(...p)):-1;
+  $('say').textContent=p?`${hit.name}'s most likely next shot: ${RD[mx+1].toLowerCase()} (${pct(p[mx])})`:'Add a serve to start the rally.';
+  $('court').innerHTML=`<rect width="360" height="470" rx="10" fill="#173f7c"/><rect x="50" y="30" width="260" height="410" fill="#2560b4"/>`+(p?p.map((v,i)=>`<rect x="${82+i*65.33}" y="30" width="65.33" height="205" fill="#dcf03c" opacity="${(v*.75).toFixed(2)}"/>`).join(''):'')+
+  `<g fill="none" stroke="#fff" stroke-width="3"><rect x="50" y="30" width="260" height="410"/><path d="M82 30V440M278 30V440M82 125H278M82 345H278M180 125V345M180 30v8M180 440v-8"/></g><path d="M34 235H326" stroke="#fff" stroke-width="5"/>`+
+  (p?`<g stroke="#dcf03c" stroke-linecap="round" fill="none">${p.map((v,i)=>`<path d="M180 410Q${180+(i-1)*20} 260 ${114.7+i*65.33} 112" stroke-width="${(1+v*11).toFixed(1)}" opacity="${i===mx?1:.55}"/>`).join('')}</g>${p.map((v,i)=>`<g transform="translate(${114.7+i*65.33} 74)"><rect x="-30" y="-34" width="60" height="62" rx="6" fill="#0f2c59"/><text y="-6" font-size="27">${pct(v)}</text><text y="10" font-size="12">${L[i][0]}</text><text y="23" font-size="12">${L[i][1]}</text></g>`).join('')}`:'')+
+  `<circle cx="180" cy="410" r="9" fill="#dcf03c"/><text x="180" y="462" font-size="17">${esc(hit.name)}${n?' hits next':' to serve'}</text><text x="180" y="21" font-size="15">${esc(who(n+1).name)}</text>`;
+}
+function results(){
+  const W=D.win_report,m=(k,x)=>W[k].models[x].acc,bar=(v,o,t)=>`<div class="row"><div class="bar ${o}" style="width:${v*100}%" title="${t}"></div><span>${pct(v)}</span></div>`;
+  $('acc').innerHTML=[['Before the match',D.win.test_acc,m('pre_match','constant'),'pick whoever serves first',D.win.n],['After set 1',m('after_set_1','lgbm_A'),m('after_set_1','set1_winner_rule'),'pick the set 1 winner',W.after_set_1.n_test],['After set 2, if still going',m('after_set_2','lgbm_A'),m('after_set_2','constant'),'pick whoever served first',W.after_set_2.n_test]].map(([n,a,b,r,k])=>`<div><b>${n}</b> <span class="soft">${k} matches</span>${bar(a,'','Model')}${bar(b,'o',r)}<span class="soft" style="font-size:14px">Simple rule: ${r}</span></div>`).join('');
+  $('cal').innerHTML=D.calibration.map(c=>`<div><b>${Math.round(c.lo*100)} to ${Math.round(c.hi*100)}% favorites</b> <span class="soft">${c.n} matches</span>${bar(c.pred,'','Model said')}${bar(c.actual,'o','Actually won')}</div>`).join('');
+}
+function log(){
+  const q=$('q').value.trim().toLowerCase(),f=D.log.filter(r=>{const ok=(r[5]>.5)===!!r[6];return(!q||(r[1]+' '+r[2]+' '+r[3]).toLowerCase().includes(q))&&(!$('fs').value||r[4]===$('fs').value)&&(!$('fr').value||ok===!!+$('fr').value)}),N=20,pgs=Math.max(1,Math.ceil(f.length/N));S.pg=Math.min(S.pg,pgs-1);
+  const right=f.filter(r=>(r[5]>.5)===!!r[6]).length;$('sum').textContent=f.length?`${right} right out of ${f.length} (${pct(right/f.length)}).`:'No matches fit those filters.';
+  $('log').tBodies[0].innerHTML=f.slice(S.pg*N,S.pg*N+N).map(r=>{const a=r[5]>.5,ok=a===!!r[6];return `<tr><td>${esc(r[2])} vs ${esc(r[3])}<small>${esc(r[1])}, ${esc(r[4])}, ${r[0]}</small></td><td>${esc(a?r[2]:r[3])}, ${pct(Math.max(r[5],1-r[5]))}</td><td>${esc(r[6]?r[2]:r[3])}<small>${ok?'✓ Right':'✗ Wrong'}</small></td></tr>`}).join('');
+  $('pn').textContent=`Page ${S.pg+1} of ${pgs}`;$('prev').disabled=!S.pg;$('next').disabled=S.pg>=pgs-1;
+}
+function players(){const L=D.players.map((p,i)=>[i,p.name,p.t]).filter(p=>p[2]===S.tour);$('pa').innerHTML=opts(L.filter(p=>p[0]!==S.b),S.a);$('pb').innerHTML=opts(L.filter(p=>p[0]!==S.a),S.b);if(S.tour==='W')S.bo=0;$('tour').value=S.tour;$('surf').value=S.surf;$('bo').value=S.bo;$('bo').disabled=S.tour==='W'}
+const all=()=>{players();match();rally()},on=(i,f,e='change')=>$(i).addEventListener(e,f);
+on('tour',e=>{S.tour=e.target.value;const k=D.players.findIndex(p=>p.t===S.tour);S.a=k;S.b=k+1;all()});on('pa',e=>{S.a=+e.target.value;all()});on('pb',e=>{S.b=+e.target.value;all()});on('surf',e=>{S.surf=+e.target.value;all()});on('bo',e=>{S.bo=+e.target.value;all()});
+on('who',plan);on('srv',e=>{S.srv=+e.target.value;rally()});on('sec',e=>{S.sec=+e.target.value;rally()});
+on('add',()=>{S.seq.push([$('kind').value,+$('dir').value]);rally()},'click');on('undo',()=>{S.seq.pop();rally()},'click');on('reset',()=>{S.seq=[];rally()},'click');
+on('q',()=>{S.pg=0;log()},'input');for(const i of['fs','fr'])on(i,()=>{S.pg=0;log()});on('prev',()=>{S.pg--;log()},'click');on('next',()=>{S.pg++;log()},'click');
+let G;
+function plan(){
+  const n=$('who').value,p=G.plans[n],r=G.later[n],sg=x=>(x>0?'+':'')+x.toFixed(1);S.who=n;
+  $('tips').innerHTML=p.tips.map(t=>`<article><span>${esc(t.when)}</span><div class="big">${esc(t.gain<.3?'No clear best choice':t.do)}</div>${t.gain<.3?'':`<b>${sg(t.gain)} points</b>`}<small>${esc(t.gain<.3?'All directions come out about even.':t.special?'Differs from the usual advice, but not proven.':'Same as the advice for most players.')}</small></article>`).join('');
+  $('rec').textContent=r?`In ${r.matches} later charted matches, ${n} lost ${r.losses}. Opponents won ${Math.abs(r.extra_followed-r.extra_not).toFixed(1)} ${r.extra_followed>r.extra_not?'more':'fewer'} points per 100 when they picked the plan's direction than when they didn't, after adjusting for the situation.`:'Too few later charted matches to check this plan.';
+}
+function holds(){
+  const s=G.report.test.shots.rally_shots,c=G.checks.test,w=c.right_vs_wrong_when_they_disagree,m=G.report.test.matches,p1=x=>(x*100).toFixed(1),mx=.06,row=(t,v,o)=>`<div><b>${t}</b><div class="row"><div class="bar ${o}" style="width:${Math.max(v.value,0)/mx*100}%"></div><span>${v.value>0?'+':''}${p1(v.value)}</span></div><span class="soft" style="font-size:14px">95% range: ${p1(v.low)} to ${p1(v.high)}</span></div>`;
+  $('h1').innerHTML=row('Followed the plan vs. didn\'t',s.followed_vs_not,'')+row('This player\'s plan vs. a random player\'s plan',w,'')+'<span class="soft" style="font-size:14px">Rally shots. Extra points won per 100.</span>';
+  $('h2x').innerHTML=m.thirds.map(t=>`<div><b>${{least:'Followed it least',middle:'In between',most:'Followed it most'}[t.followed]}</b> <span class="soft">${t.n} player-matches</span><div class="row"><div class="bar" style="width:${t.expected*100}%"></div><span>${pct(t.expected)}</span></div><div class="row"><div class="bar o" style="width:${t.won*100}%"></div><span>${pct(t.won)}</span></div></div>`).join('');
+  $('h3x').textContent="Opponents won more points when they followed the plan. But a random player's plan worked about as well, so it's mostly good tennis against anyone: go crosscourt and stay out of the middle. Whether following it wins whole matches isn't settled yet.";
+}
+async function start(saved){if(saved?.seq)S=saved;try{const r=await fetch('data.json');if(!r.ok)throw 0;D=await r.json();G=await(await fetch('scout.json')).json()}catch{$('na').textContent='Could not load the data files. Open this page through a web server, then reload.';return}
+  net=new ShotNet(D.lstm);window.__D=D;$('asof').textContent=`Ratings use tour results through ${new Date(D.as_of+'T12:00').toLocaleDateString('en-US',{month:'long',year:'numeric'})}, so newer results aren't counted.`;all();results();log();const o=[...D.players.filter(p=>G.plans[p.name])].map(p=>p.name).sort();$('who').innerHTML=o.map(n=>`<option>${esc(n)}</option>`).join('');$('who').value=o.includes(S.who)?S.who:'Jannik Sinner';plan();holds()}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);hot?.ready?hot.ready(start):start(hot?.data);
+}</script></body></html>
